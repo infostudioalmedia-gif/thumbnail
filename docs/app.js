@@ -250,18 +250,39 @@ function makeStory(cv, frame, extras, o, focus, styleIdx) {
 
 /* ---------------- تحليل الفيديو ---------------- */
 const S = { video: null, stem: 'video', cands: [], sel: 0, focus: [.5, .45], focusSet: false, dur: 0, last: null };
-const N = 24;
+const N = 100;
 const seek = (v, t) => new Promise((res, rej) => { const ok = () => { v.removeEventListener('seeked', ok); res(); }; v.addEventListener('seeked', ok); v.currentTime = t; setTimeout(res, 4000); });
 function msg(t, e) { $('msg').textContent = t; $('msg').className = e ? 'err' : ''; }
-function score(cv) {
+function analyzeFrame(cv, prevGray) {
   const w = 160, h = Math.round(160 * cv.height / cv.width), c = document.createElement('canvas'); c.width = w; c.height = h;
-  const x = c.getContext('2d'); x.drawImage(cv, 0, 0, w, h); const d = x.getImageData(0, 0, w, h).data, g = new Float32Array(w * h);
-  let sum = 0; for (let i = 0; i < w * h; i++) { g[i] = .299 * d[i * 4] + .587 * d[i * 4 + 1] + .114 * d[i * 4 + 2]; sum += g[i]; }
-  const mean = sum / (w * h); let sd = 0, lap = 0, ln = 0;
-  for (let i = 0; i < w * h; i++) sd += (g[i] - mean) ** 2; sd = Math.sqrt(sd / (w * h));
-  for (let y = 1; y < h - 1; y++) for (let xx = 1; xx < w - 1; xx++) { const i = y * w + xx, l = 4 * g[i] - g[i - 1] - g[i + 1] - g[i - w] - g[i + w]; lap += l * l; ln++; }
+  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(cv, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h).data, g = new Float32Array(w * h), n = w * h;
+  const hue = new Float32Array(12), hueRGB = new Float32Array(36), neutral = [0, 0, 0];
+  let sum = 0, rs = 0, gs = 0, bs = 0;
+  for (let i = 0; i < n; i++) {
+    const r = d[i * 4], gg = d[i * 4 + 1], b = d[i * 4 + 2]; g[i] = .299 * r + .587 * gg + .114 * b; sum += g[i]; rs += r; gs += gg; bs += b;
+    const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), v = mx / 255, sat = mx ? (mx - mn) / mx : 0;
+    if (v < .18) neutral[0]++; else if (sat < .16) { if (v > .78) neutral[2]++; else neutral[1]++; }
+    else {
+      const dl = mx - mn; let hh = mx === r ? ((gg - b) / dl) % 6 : mx === gg ? (b - r) / dl + 2 : (r - gg) / dl + 4;
+      hh = (hh * 60 + 360) % 360; const k = Math.floor(hh / 30) % 12, wt = sat * v;
+      hue[k] += wt; hueRGB[k * 3] += r * wt; hueRGB[k * 3 + 1] += gg * wt; hueRGB[k * 3 + 2] += b * wt;
+    }
+  }
+  const mean = sum / n; let sd = 0, lap = 0, ln = 0, ex = 0, ey = 0, es = 0;
+  for (let i = 0; i < n; i++) sd += (g[i] - mean) ** 2; sd = Math.sqrt(sd / n);
+  for (let y = 1; y < h - 1; y++) for (let xx = 1; xx < w - 1; xx++) {
+    const i = y * w + xx, l = 4 * g[i] - g[i - 1] - g[i + 1] - g[i - w] - g[i + w], al = Math.abs(l);
+    lap += l * l; ln++; ex += xx * al; ey += y * al; es += al;
+  }
+  // رمادي مصغّر لقياس الاختلاف بين اللقطات
+  const gw = 32, gh = 18, gray = new Float32Array(gw * gh);
+  for (let yy = 0; yy < gh; yy++) for (let xx = 0; xx < gw; xx++) gray[yy * gw + xx] = g[Math.floor(yy * h / gh) * w + Math.floor(xx * w / gw)];
+  let motion = 0; if (prevGray) { for (let i = 0; i < gray.length; i++) motion += Math.abs(gray[i] - prevGray[i]); motion = motion / gray.length / 255; }
   const sharp = Math.min(lap / ln / 300, 1), bright = 1 - Math.min(Math.abs(mean / 255 - .45) / .45, 1), contrast = Math.min(sd / 70, 1);
-  return sharp * .4 + bright * .3 + contrast * .3;
+  return { score: sharp * .4 + bright * .3 + contrast * .3, bright: mean / 255, contrast: sd / 255, sharp, mean: [rs / n, gs / n, bs / n],
+    hue: Array.from(hue, v => v / n), hueRGB: Array.from(hueRGB, v => v / n), neutral: neutral.map(v => v / n),
+    edge: es ? [ex / es / w, ey / es / h] : [.5, .5], gray, motion };
 }
 async function analyze(src, stem) {
   const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.playsInline = true; v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', ''); v.crossOrigin = 'anonymous'; v.src = src;
@@ -270,13 +291,16 @@ async function analyze(src, stem) {
   if (!isFinite(v.duration) || v.duration <= 0) throw new Error('تعذر قراءة مدة الفيديو');
   S.video = v; S.stem = stem; S.dur = v.duration; S.cands = [];
   const t0 = v.duration * .06, t1 = v.duration * .95;
+  let prevGray = null;
   for (let i = 0; i < N; i++) {
     const t = t0 + (t1 - t0) * i / (N - 1); await seek(v, t);
-    const cv = document.createElement('canvas'), sc = Math.min(1, 720 / v.videoWidth); cv.width = Math.round(v.videoWidth * sc); cv.height = Math.round(v.videoHeight * sc);
+    const cv = document.createElement('canvas'), sc = Math.min(1, 360 / v.videoWidth); cv.width = Math.round(v.videoWidth * sc); cv.height = Math.round(v.videoHeight * sc);
     cv.getContext('2d').drawImage(v, 0, 0, cv.width, cv.height);
-    S.cands.push({ i, t, cv, score: score(cv), url: cv.toDataURL('image/jpeg', .7) });
-    $('bar1i').style.width = Math.round((i + 1) / N * 100) + '%'; msg(`بنستخرج اللقطات… ${i + 1}/${N}`);
+    const feat = analyzeFrame(cv, prevGray); prevGray = feat.gray;
+    S.cands.push({ i, t, cv, feat, score: feat.score, url: cv.toDataURL('image/jpeg', .75) });
+    $('bar1i').style.width = Math.round((i + 1) / N * 100) + '%'; msg(`بنستخرج ونحلّل اللقطات… ${i + 1}/${N}`);
   }
+  S.vw = v.videoWidth; S.vh = v.videoHeight;
   S.sel = S.cands.reduce((a, b) => b.score > a.score ? b : a).i;
 }
 async function hiFrame(c) {
@@ -311,13 +335,21 @@ $('go').onclick = async () => {
   try {
     await document.fonts.load(`700 100px ${FONT}`); await document.fonts.load('700 20px Graphik');
     await analyze(f ? URL.createObjectURL(f) : u, f ? f.name.replace(/\.[^.]+$/, '') : 'thumbnail');
-    $('grid').innerHTML = '';
-    const best = S.cands.reduce((a, b) => b.score > a.score ? b : a).i;
-    S.cands.forEach(c => { const el = document.createElement('div'); el.dataset.i = c.i; el.innerHTML = `<img src="${c.url}"><span>${c.i === best ? '⭐ ' : ''}${c.t.toFixed(1)}s</span>`; el.onclick = () => sel(c.i); $('grid').appendChild(el); });
-    sel(best); $('c2').classList.remove('hide'); msg('تم ✔ اختر لقطة وأكمل'); $('c2').scrollIntoView({ behavior: 'smooth' });
+    S.best = S.cands.reduce((a, b) => b.score > a.score ? b : a).i; buildGrid('top'); const best = S.best;
+    sel(best); $('c2').classList.remove('hide'); if (window.onAnalyzed) window.onAnalyzed(); msg('تم ✔ حلّلنا ' + N + ' لقطة — اختر لقطة وأكمل'); $('c2').scrollIntoView({ behavior: 'smooth' });
   } catch (e) { msg(e.message, 1); }
   $('go').disabled = false;
 };
+
+function buildGrid(mode) {
+  const top = new Set(S.cands.slice().sort((a, b) => b.score - a.score).slice(0, 24).map(c => c.i));
+  const list = mode === 'top' ? S.cands.filter(c => top.has(c.i)) : S.cands;
+  const g = $('grid'); g.innerHTML = ''; g.classList.toggle('dense', mode !== 'top');
+  list.forEach(c => { const el = document.createElement('div'); el.dataset.i = c.i; el.innerHTML = `<img src="${c.url}" loading="lazy"><span>${c.i === S.best ? '⭐ ' : (top.has(c.i) ? '★ ' : '')}${c.t.toFixed(1)}s</span>`; el.onclick = () => sel(c.i); g.appendChild(el); });
+  $('fTop').classList.toggle('on', mode === 'top'); $('fAll').classList.toggle('on', mode !== 'top');
+  document.querySelectorAll('#grid div').forEach(x => x.classList.toggle('sel', +x.dataset.i === S.sel));
+}
+$('fTop').onclick = () => buildGrid('top'); $('fAll').onclick = () => buildGrid('all');
 function sel(i) {
   S.sel = i; document.querySelectorAll('#grid div').forEach(x => x.classList.toggle('sel', +x.dataset.i === i));
   $('fimg').src = S.cands[i].url; S.focus = [.5, .45]; S.focusSet = false; $('fdot').style.display = 'none';
@@ -340,7 +372,7 @@ async function render() {
     const blobs = await Promise.all([$('cvL'), $('cvS')].map(cv => new Promise(r => { let q = .94; const t = () => cv.toBlob(b => { if (b.size > 1.95e6 && q > .6) { q -= .08; t(); } else r(b); }, 'image/jpeg', q); t(); })));
     S.last = blobs; const names = [`${S.stem}_youtube_1280x720.jpg`, `${S.stem}_story_1080x1920.jpg`];
     [['dl', 0], ['ds', 1]].forEach(([id, k]) => { const a = $(id); if (a.href) URL.revokeObjectURL(a.href); a.href = URL.createObjectURL(blobs[k]); a.download = names[k]; });
-    S.names = names; setupShare(blobs, names); $('c3').classList.remove('hide'); $('msg3').textContent = ''; $('c3').scrollIntoView({ behavior: 'smooth' });
+    S.names = names; setupShare(blobs, names); if (window.onRendered) window.onRendered(); $('c3').classList.remove('hide'); $('msg3').textContent = ''; $('c3').scrollIntoView({ behavior: 'smooth' });
   } catch (e) { $('msg3').textContent = e.message; $('msg3').className = 'err'; console.error(e); }
   $('render').disabled = false;
 }

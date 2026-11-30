@@ -64,6 +64,24 @@ select{direction:rtl;cursor:pointer}
 .saved{margin-top:14px;padding:12px 16px;border-radius:14px;background:var(--mint-tint);border:1.5px solid var(--mint);font-weight:500;line-height:1.8}
 .acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
 @media(max-width:420px){.hero p{white-space:normal}.card{padding:16px}.btn{width:100%}.btn.sm{width:auto}}
+.chips{display:flex;gap:8px;margin:8px 0}
+.chip{border:1.5px solid var(--blue);background:#fff;color:var(--blue);border-radius:99px;padding:8px 16px;font-weight:700;font-size:14px;cursor:pointer}
+.chip.on{background:var(--navy);border-color:var(--navy);color:var(--mint)}
+.grid.dense{grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px}
+.ctx{margin-top:14px;padding:14px 16px;border-radius:16px;background:rgba(255,255,255,.7);border:1.5px solid rgba(31,81,148,.28);font-size:14.5px;line-height:1.9}
+.ctx b{color:var(--blue)}
+.sw{display:inline-flex;align-items:center;gap:6px;margin:2px 4px 2px 0;font-size:13px}
+.sw i{width:18px;height:18px;border-radius:50%;border:1.5px solid var(--navy);display:inline-block}
+textarea.pr{width:100%;min-height:130px;background:#fff;border:1.5px solid var(--blue);border-radius:14px;padding:12px 14px;font:14px/1.7 Graphik,sans-serif;color:var(--navy);resize:vertical}
+textarea.pr.en{direction:ltr;text-align:left}
+.refs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:10px 0}
+.refs figure{background:#fff;border:1.5px solid rgba(31,81,148,.35);border-radius:12px;overflow:hidden}
+.refs img{width:100%;display:block}
+.refs a{display:block;text-align:center;padding:6px;font-weight:700;font-size:13px;color:var(--blue);text-decoration:none}
+details.cl{margin-top:18px;border:1.5px dashed var(--blue);border-radius:14px;padding:12px 14px;background:rgba(255,255,255,.55)}
+details.cl summary{cursor:pointer;font-weight:700;color:var(--blue)}
+.cc{background:#fff;border:1.5px solid rgba(31,81,148,.3);border-radius:12px;padding:10px 12px;margin:8px 0;font-size:14px;line-height:1.8}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -88,8 +106,10 @@ select{direction:rtl;cursor:pointer}
 
   <div class="card hide" id="c2">
     <h2>اللقطة والتصميم</h2>
-    <div class="hint">اللقطة المميزة ⭐ هي الأفضل تلقائياً — اضغط أي لقطة لاختيارها.</div>
+    <div class="hint">النظام استخرج <b>100 لقطة</b> وحلّلها (حدّة وإضاءة وألوان وتنوّع). ⭐ الأفضل · ★ ضمن أفضل 24 — اضغط أي لقطة لاختيارها.</div>
+    <div class="chips"><button class="chip on" id="fTop" type="button">الأفضل (24)</button><button class="chip" id="fAll" type="button">كل اللقطات (100)</button></div>
     <div class="grid" id="grid"></div>
+    <div class="ctx hide" id="ctxbox"></div>
     <label class="l">مركز التركيز <small>اضغط على الصورة عند الوجه أو العنصر المهم — بيتبعه القص في الستوري</small></label>
     <div class="focus" id="focus"><img id="fimg" alt=""><b id="fdot"></b></div>
 
@@ -128,7 +148,41 @@ select{direction:rtl;cursor:pointer}
       <button class="btn sm line" id="newv" type="button">فيديو جديد</button>
     </div>
   </div>
+
+  <div class="card hide" id="c4">
+    <h2>🤖 برومبت الذكاء الاصطناعي <small style="font-weight:300;font-size:14px">اختياري</small></h2>
+    <div class="hint">بعد ما اخترت اللقطة والعنوان والتفاصيل: النظام بيفهم سياق الفيديو من الـ100 لقطة ويطلّع برومبت جاهز لأي أداة توليد صور، مع صور مرجعية مقترحة.</div>
+    <div class="g3">
+      <div><label class="l">الأداة</label><select id="ptool"><option value="generic">عام (أي أداة)</option><option value="midjourney">Midjourney</option><option value="chatgpt">ChatGPT / DALL·E</option><option value="gemini">Gemini / Imagen</option><option value="firefly">Adobe Firefly</option></select></div>
+      <div><label class="l">المقاس</label><select id="pfmt"><option value="both">يوتيوب + ستوري</option><option value="land">يوتيوب 16:9</option><option value="story">ستوري 9:16</option></select></div>
+      <div><label class="l">النص داخل الصورة</label><select id="pnotext"><option value="1" selected>بدون نص (مساحة فاضية — النظام بيضيف العنوان)</option><option value="0">اطلب كتابة العنوان بالعربي</option></select></div>
+    </div>
+    <button class="btn" id="genp" type="button">✨ ولّد البرومبت والصور المرجعية</button>
+    <div id="pmsg" style="margin-top:10px;font-weight:700;color:var(--blue)"></div>
+    <div id="pout" class="hide">
+      <label class="l">صور مرجعية مقترحة <small>ارفعها مع البرومبت في أداة التوليد</small></label>
+      <div class="refs" id="refs"></div>
+      <div class="row"><button class="btn sm line" id="refall" type="button">⬇ حمّل كل الصور المرجعية</button></div>
+      <label class="l">البرومبت (English) <small id="plabel"></small></label>
+      <textarea class="pr en" id="pen" spellcheck="false"></textarea>
+      <div class="row"><button class="btn sm" id="cpen" type="button">📋 انسخ</button></div>
+      <label class="l">الوصف بالعربي</label>
+      <textarea class="pr" id="par" spellcheck="false"></textarea>
+      <div class="row"><button class="btn sm" id="cpar" type="button">📋 انسخ</button></div>
+      <label class="l">ما لا تريده (Negative)</label>
+      <textarea class="pr en" id="pneg" spellcheck="false" style="min-height:70px"></textarea>
+    </div>
+    <details class="cl" id="clbox">
+      <summary>تحليل أعمق بالذكاء الاصطناعي (Claude) — اختياري، بمفتاحك الخاص</summary>
+      <div class="hint" style="margin-top:10px">لو حبيت فهم أدق للسياق (إيه اللي بيحصل في الفيديو، المزاج، أفكار ثمبنيل مقترحة): الصق مفتاح Claude API بتاعك. المفتاح بيروح <b>مباشرة من متصفحك لـ api.anthropic.com</b> ومش بيتخزّن على أي سيرفر، وبيتبعت <b>6 لقطات مصغّرة</b> فقط. الاستخدام على حسابك (تكلفته بسيطة).</div>
+      <div class="row"><input class="field" id="akey" type="password" placeholder="sk-ant-..." autocomplete="off" style="flex:1;min-width:220px"><label class="tog" style="margin:0"><input type="checkbox" id="akeep"> تذكّر على الجهاز ده</label></div>
+      <button class="btn sm" id="aask" type="button" style="margin-top:12px">🔍 حلّل بـ Claude</button>
+      <div id="amsg" style="margin-top:10px;font-weight:700;color:var(--blue)"></div>
+      <div id="aout"></div>
+    </details>
+  </div>
 </div>
 <script src="app.js"></script>
+<script src="ai.js"></script>
 </body>
 </html>
