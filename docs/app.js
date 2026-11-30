@@ -3,6 +3,16 @@ const $ = id => document.getElementById(id);
 const NAVY = '#0F194F', BLUE = '#1F5194', TEAL = '#4FE6D5', TEAL_L = '#B8FFF4', TEAL_D = '#0C5C62', MINT_T = '#DDFFFA';
 const FONT = 'Handicrafts';
 
+/* ---------------- توافق الأجهزة (سفاري/آيفون/أندرويد/كمبيوتر) ---------------- */
+if (!CanvasRenderingContext2D.prototype.roundRect) {
+  CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+    r = Math.min(Array.isArray(r) ? r[0] : r, w / 2, h / 2);
+    this.moveTo(x + r, y); this.arcTo(x + w, y, x + w, y + h, r); this.arcTo(x + w, y + h, x, y + h, r);
+    this.arcTo(x, y + h, x, y, r); this.arcTo(x, y, x + w, y, r); this.closePath();
+  };
+}
+const FILTER_OK = (() => { try { const c = document.createElement('canvas').getContext('2d'); c.filter = 'blur(2px)'; return c.filter === 'blur(2px)'; } catch (e) { return false; } })();
+
 /* ---------------- ستايلات الطبقات (ألوان رؤية) ---------------- */
 const STYLES = [
   { name: 'منت ثلاثي الأبعاد', face: ['#FFFFFF', '#D6FFF9'], ext: [TEAL_D, TEAL], kface: [TEAL_L, TEAL], kext: ['#24397D', '#35619E'], outline: NAVY, outline2: null, glow: TEAL, glowA: .55, dx: -.35, depth: 1.0 },
@@ -87,12 +97,20 @@ function cover(ctx, img, x, y, w, h, focus = [.5, .5]) {
   const sx = Math.min(Math.max(focus[0] * iw - sw / 2, 0), iw - sw), sy = Math.min(Math.max(focus[1] * ih - sh / 2, 0), ih - sh);
   ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
 }
+function blurFill(ctx, img, x, y, w, h, alpha) {  // تمويه بدون ctx.filter: تصغير ثم تكبير
+  const k = document.createElement('canvas'); k.width = Math.max(8, Math.round(w / 28)); k.height = Math.max(8, Math.round(h / 28));
+  const kc = k.getContext('2d'); kc.imageSmoothingQuality = 'high'; cover(kc, img, 0, 0, k.width, k.height);
+  ctx.save(); ctx.globalAlpha = alpha; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(k, x, y, w, h); ctx.restore();
+}
+function boostDraw(ctx, img, x, y, w, h, focus) {
+  ctx.save(); if (FILTER_OK) ctx.filter = 'contrast(1.1) saturate(1.15)'; cover(ctx, img, x, y, w, h, focus); ctx.restore();
+}
 function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function brandBg(ctx, W, H, frame) {
   const g = ctx.createLinearGradient(0, 0, W * .35, H * .95);
   g.addColorStop(0, '#35619E'); g.addColorStop(.34, '#24397D'); g.addColorStop(.66, '#192767'); g.addColorStop(1, '#121B52');
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  if (frame) { ctx.save(); ctx.filter = 'blur(26px) saturate(.4)'; ctx.globalAlpha = .16; cover(ctx, frame, -40, -40, W + 80, H + 80); ctx.restore(); }
+  if (frame) blurFill(ctx, frame, -40, -40, W + 80, H + 80, .16);
   const step = Math.min(W, H) / 11, r = rng(3);
   ctx.save(); ctx.strokeStyle = 'rgba(79,230,213,.09)'; ctx.lineWidth = 2;
   for (let x = 0; x < W; x += step) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
@@ -205,7 +223,7 @@ function makeLandscape(cv, frame, extras, o, focus, styleIdx) {
     if (o.title) drawTitle(ctx, o.title, rtl ? [W - 590, 80, W - 45, 640] : [45, 80, 590, 640], 175, rtl ? 'right' : 'left', o.subtitle, 'middle', o.kash, styleIdx);
     return;
   }
-  ctx.save(); ctx.filter = 'contrast(1.1) saturate(1.15)'; cover(ctx, frame, 0, 0, W, H, focus); ctx.restore();
+  boostDraw(ctx, frame, 0, 0, W, H, focus);
   let side = rtl ? 'right' : 'left'; if (o.focusSet) side = focus[0] > .55 ? 'left' : (focus[0] < .45 ? 'right' : side);
   gradH(ctx, W, H, side === 'right' ? 'left' : 'right', 0, .94); gradH(ctx, W, H, 'bottom', 0, .6);
   ctx.fillStyle = TEAL; ctx.fillRect(side === 'right' ? W - 16 : 0, 0, 16, H);
@@ -223,7 +241,7 @@ function makeStory(cv, frame, extras, o, focus, styleIdx) {
     if (o.title) drawTitle(ctx, o.title, [60, 255, W - 60, 740], 200, 'center', o.subtitle, 'middle', o.kash, styleIdx);
     return;
   }
-  if (o.mode === 'crop') { ctx.save(); ctx.filter = 'contrast(1.1) saturate(1.15)'; cover(ctx, frame, 0, 0, W, H, focus); ctx.restore(); }
+  if (o.mode === 'crop') { boostDraw(ctx, frame, 0, 0, W, H, focus); }
   else { brandBg(ctx, W, H, frame); const w = W - 80, h = w * frame.height / frame.width; card(ctx, frame, W / 2, H * .5, w, h, { radius: 30, bw: 7 }); }
   gradH(ctx, W, H, 'bottom', 0, .92);
   const g = ctx.createLinearGradient(0, H * .45, 0, H); g.addColorStop(0, 'rgba(15,25,79,0)'); g.addColorStop(1, 'rgba(15,25,79,.92)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
@@ -246,14 +264,15 @@ function score(cv) {
   return sharp * .4 + bright * .3 + contrast * .3;
 }
 async function analyze(src, stem) {
-  const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.playsInline = true; v.crossOrigin = 'anonymous'; v.src = src;
+  const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.playsInline = true; v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', ''); v.crossOrigin = 'anonymous'; v.src = src;
   await new Promise((res, rej) => { v.onloadedmetadata = res; v.onerror = () => rej(new Error('تعذر قراءة الفيديو (صيغة غير مدعومة أو الرابط لا يسمح)')); });
+  try { await v.play(); v.pause(); } catch (e) { /* بعض الأجهزة تمنع التشغيل التلقائي: عادي */ }
   if (!isFinite(v.duration) || v.duration <= 0) throw new Error('تعذر قراءة مدة الفيديو');
   S.video = v; S.stem = stem; S.dur = v.duration; S.cands = [];
   const t0 = v.duration * .06, t1 = v.duration * .95;
   for (let i = 0; i < N; i++) {
     const t = t0 + (t1 - t0) * i / (N - 1); await seek(v, t);
-    const cv = document.createElement('canvas'), sc = Math.min(1, 960 / v.videoWidth); cv.width = Math.round(v.videoWidth * sc); cv.height = Math.round(v.videoHeight * sc);
+    const cv = document.createElement('canvas'), sc = Math.min(1, 720 / v.videoWidth); cv.width = Math.round(v.videoWidth * sc); cv.height = Math.round(v.videoHeight * sc);
     cv.getContext('2d').drawImage(v, 0, 0, cv.width, cv.height);
     S.cands.push({ i, t, cv, score: score(cv), url: cv.toDataURL('image/jpeg', .7) });
     $('bar1i').style.width = Math.round((i + 1) / N * 100) + '%'; msg(`بنستخرج اللقطات… ${i + 1}/${N}`);
@@ -321,7 +340,7 @@ async function render() {
     const blobs = await Promise.all([$('cvL'), $('cvS')].map(cv => new Promise(r => { let q = .94; const t = () => cv.toBlob(b => { if (b.size > 1.95e6 && q > .6) { q -= .08; t(); } else r(b); }, 'image/jpeg', q); t(); })));
     S.last = blobs; const names = [`${S.stem}_youtube_1280x720.jpg`, `${S.stem}_story_1080x1920.jpg`];
     [['dl', 0], ['ds', 1]].forEach(([id, k]) => { const a = $(id); if (a.href) URL.revokeObjectURL(a.href); a.href = URL.createObjectURL(blobs[k]); a.download = names[k]; });
-    S.names = names; $('c3').classList.remove('hide'); $('msg3').textContent = ''; $('c3').scrollIntoView({ behavior: 'smooth' });
+    S.names = names; setupShare(blobs, names); $('c3').classList.remove('hide'); $('msg3').textContent = ''; $('c3').scrollIntoView({ behavior: 'smooth' });
   } catch (e) { $('msg3').textContent = e.message; $('msg3').className = 'err'; console.error(e); }
   $('render').disabled = false;
 }
@@ -337,3 +356,12 @@ $('pickbtn').onclick = async () => {
     $('saved').textContent = '✅ اتحفظت في: ' + dir.name;
   } catch (e) { if (e.name !== 'AbortError') $('saved').textContent = 'تعذر الحفظ: ' + e.message + ' — جرّب فولدر فرعي بدل Downloads/Documents.'; }
 };
+
+/* ---------------- موبايل: مشاركة / حفظ في الصور ---------------- */
+if (!window.showDirectoryPicker) $('pickbtn').classList.add('hide');
+function setupShare(blobs, names) {
+  const files = blobs.map((b, i) => new File([b], names[i], { type: 'image/jpeg' }));
+  const ok = navigator.canShare && navigator.canShare({ files });
+  $('sharebtn').classList.toggle('hide', !ok);
+  $('sharebtn').onclick = async () => { try { await navigator.share({ files, title: 'ثمبنيل رؤية' }); } catch (e) { /* المستخدم لغى */ } };
+}

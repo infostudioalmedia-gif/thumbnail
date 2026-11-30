@@ -63,6 +63,7 @@ select{direction:rtl;cursor:pointer}
 .out a{display:inline-block;margin-top:8px;color:var(--blue);font-weight:700;text-decoration:none}
 .saved{margin-top:14px;padding:12px 16px;border-radius:14px;background:var(--mint-tint);border:1.5px solid var(--mint);font-weight:500;line-height:1.8}
 .acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+@media(max-width:420px){.hero p{white-space:normal}.card{padding:16px}.btn{width:100%}.btn.sm{width:auto}}
 </style>
 </head>
 <body>
@@ -121,6 +122,7 @@ select{direction:rtl;cursor:pointer}
     </div>
     <div class="saved" id="saved">اضغط تحميل، أو "اختر مكان الحفظ" لحفظ الصورتين في فولدر تحدده.</div>
     <div class="acts">
+      <button class="btn sm hide" id="sharebtn" type="button">📲 مشاركة / حفظ في الصور</button>
       <button class="btn sm" id="pickbtn" type="button">💾 اختر مكان الحفظ</button>
       <button class="btn sm" id="restyle" type="button">🎲 ستايل جديد</button>
       <button class="btn sm line" id="newv" type="button">فيديو جديد</button>
